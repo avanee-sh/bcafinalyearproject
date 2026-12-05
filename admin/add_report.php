@@ -1,5 +1,6 @@
 <?php
 require_once "../includes/auth.php";
+require_once "../config.php";
 require_role('admin');
 
 $page_title = "Daily Reports";
