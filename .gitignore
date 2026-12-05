@@ -1,0 +1,22 @@
+# Sensitive configuration - NEVER commit to GitHub
+config.php
+
+# Uploads directory
+admin/uploads/
+*.upload
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+error_log
+
+# Environment
+.env
+.env.local

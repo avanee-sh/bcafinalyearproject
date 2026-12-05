@@ -1,254 +1,171 @@
 <?php
-session_start();
-include("../config.php");
+require_once "../includes/auth.php";
+require_role('admin');
 
-// --------------------
-// SAVE REPORT
-// --------------------
-if(isset($_POST['save'])){
-    $site_id = $_POST['site_id'];
-    $date = $_POST['date'];
-    $work = $_POST['work_done'];
-    $workers = $_POST['workers'];
+$page_title = "Daily Reports";
+$page_subtitle = "Submit and track daily progress reports by site";
 
-    $insert = mysqli_query($conn,"INSERT INTO daily_reports(site_id,report_date,work_done,workers_count)
-    VALUES('$site_id','$date','$work','$workers')");
+if (isset($_POST['save'])) {
+    verify_csrf($_POST['csrf_token'] ?? '');
+    $site_id = (int)($_POST['site_id'] ?? 0);
+    $date = $_POST['date'] ?? '';
+    $work = trim($_POST['work_done'] ?? '');
+    $workers = (int)($_POST['workers'] ?? 0);
 
-    if(!$insert){
-        die("Insert Error: " . mysqli_error($conn));
+    if ($site_id === 0 || $date === '' || $work === '' || $workers === 0) {
+        $error = "All fields are required.";
+    } else {
+        $stmt = $conn->prepare("INSERT INTO daily_reports (site_id, report_date, work_done, workers_count) VALUES (?, ?, ?, ?)");
+        $stmt->bind_param("issi", $site_id, $date, $work, $workers);
+        if ($stmt->execute()) {
+            header("Location: add_report.php?success=1");
+            exit;
+        } else {
+            $error = "Insert Error: " . htmlspecialchars($conn->error);
+        }
+        $stmt->close();
     }
-
-    header("Location: add_report.php?success=1");
-    exit();
-}
-?>
-
-<!DOCTYPE html>
-<html>
-<head>
-<title>Daily Report</title>
-
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">
-
-<style>
-body { margin:0; font-family:'DM Sans'; background:#f7f4ef; }
-
-header {
-  background:#1a1208;
-  color:#f5a623;
-  padding:15px 30px;
-  display:flex;
-  justify-content:space-between;
-}
-.report-filters{
-  display:flex;
-  gap:10px;
-  margin-bottom:20px;
-  flex-wrap:wrap;
 }
 
-.filter-btn{
-  background:#e07b0a;
-  color:white;
-  padding:10px 16px;
-  border-radius:6px;
-  text-decoration:none;
-  font-weight:500;
-}
+$success = isset($_GET['success']);
 
-.filter-btn:hover{
-  background:#c86505;
-}
+// Fetch sites for dropdown
+$sites = mysqli_query($conn, "SELECT * FROM sites ORDER BY site_name ASC");
 
-.container { padding:40px; }
-
-.form-box {
-  max-width:500px;
-  margin:auto;
-  background:white;
-  padding:30px;
-  border-radius:12px;
-}
-
-h2 { margin-bottom:20px; }
-
-select,input,textarea {
-  width:100%;
-  padding:12px;
-  margin-top:10px;
-  border-radius:8px;
-  border:1px solid #ddd;
-}
-
-button {
-  width:100%;
-  margin-top:15px;
-  padding:12px;
-  background:#e07b0a;
-  color:white;
-  border:none;
-  border-radius:8px;
-}
-
-.success { color:green; text-align:center; }
-</style>
-</head>
-
-<body>
-
-<header>
-  <div>CBP · DAILY REPORT</div>
-  <a href="dashboard.php" style="color:#f5a623;">← Dashboard</a>
-</header>
-
-<div class="container">
-
-<div class="form-box">
-
-<h2>Submit Daily Report</h2>
-
-<?php if(isset($_GET['success'])){ ?>
-<p class="success">Report Saved Successfully!</p>
-<?php } ?>
-
-<form method="POST">
-
-<select name="site_id" required>
-<option value="">Select Site</option>
-
-<?php 
-$s = mysqli_query($conn,"SELECT * FROM sites");
-
-if(!$s){
-    die("Sites Error: " . mysqli_error($conn));
-}
-
-while($r = mysqli_fetch_assoc($s)){
-echo "<option value='{$r['id']}'>{$r['site_name']}</option>";
-}
-?>
-
-</select>
-
-<input type="date" name="date" required>
-
-<textarea name="work_done" placeholder="Work Done" required></textarea>
-
-<input type="number" name="workers" placeholder="Number of Workers" required>
-
-<button name="save">Submit Report</button>
-
-</form>
-
-</div>
-
-<hr style="margin:40px 0;">
-
-<h2>Previous Reports</h2>
-
-<table style="width:100%; border-collapse:collapse; background:white;"><hr style="margin:40px 0;">
-
-<h2>Previous Reports</h2>
-
-<div class="report-filters">
-
-<a href="?filter=all" class="filter-btn">
-All
-</a>
-
-<a href="?filter=today" class="filter-btn">
-Today
-</a>
-
-<a href="?filter=yesterday" class="filter-btn">
-Yesterday
-</a>
-
-<a href="?filter=week" class="filter-btn">
-This Week
-</a>
-
-<a href="?filter=month" class="filter-btn">
-This Month
-</a>
-
-</div>
-
-<table style="width:100%; border-collapse:collapse; background:white;">
-
-<tr style="background:#1a1208; color:#f5a623;">
-    <th style="padding:10px;">Site</th>
-    <th>Date</th>
-    <th>Work</th>
-    <th>Workers</th>
-</tr>
-
-<?php
-
+// Filter
 $filter = $_GET['filter'] ?? 'all';
-
-$query = "SELECT dr.*, s.site_name
-          FROM daily_reports dr
-          JOIN sites s ON dr.site_id = s.id";
-
-if($filter == 'today'){
-
+$query = "SELECT dr.*, s.site_name FROM daily_reports dr JOIN sites s ON dr.site_id = s.id";
+if ($filter == 'today') {
     $query .= " WHERE dr.report_date = CURDATE()";
-
-}
-elseif($filter == 'yesterday'){
-
+} elseif ($filter == 'yesterday') {
     $query .= " WHERE dr.report_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)";
-
+} elseif ($filter == 'week') {
+    $query .= " WHERE YEARWEEK(dr.report_date, 1) = YEARWEEK(CURDATE(), 1)";
+} elseif ($filter == 'month') {
+    $query .= " WHERE MONTH(dr.report_date) = MONTH(CURDATE()) AND YEAR(dr.report_date) = YEAR(CURDATE())";
 }
-elseif($filter == 'week'){
-
-    $query .= " WHERE YEARWEEK(dr.report_date,1)=YEARWEEK(CURDATE(),1)";
-
-}
-elseif($filter == 'month'){
-
-    $query .= " WHERE MONTH(dr.report_date)=MONTH(CURDATE())
-                AND YEAR(dr.report_date)=YEAR(CURDATE())";
-
-}
-
 $query .= " ORDER BY dr.report_date DESC";
-
 $result = mysqli_query($conn, $query);
 
-if(!$result){
-    die("Query Error: " . mysqli_error($conn));
-}
-
-while($row = mysqli_fetch_assoc($result)){
+ob_start();
 ?>
 
-<tr style="border-bottom:1px solid #eee;">
+<!-- Stats -->
+<div class="stats-grid">
+  <div class="stat-card fade-in">
+    <div class="stat-icon">📋</div>
+    <div class="stat-value"><?= $result ? mysqli_num_rows($result) : 0 ?></div>
+    <div class="stat-label">Total Reports</div>
+  </div>
+  <div class="stat-card fade-in" style="animation-delay: 0.1s;">
+    <div class="stat-icon">📅</div>
+    <div class="stat-value"><?= date('d M') ?></div>
+    <div class="stat-label">Today's Date</div>
+  </div>
+</div>
 
-    <td style="padding:10px;">
-        <?php echo htmlspecialchars($row['site_name']); ?>
-    </td>
+<?php if (isset($error)): ?>
+<div class="alert alert-error">
+  <i class="fas fa-exclamation-circle"></i>
+  <?= htmlspecialchars($error) ?>
+</div>
+<?php endif; ?>
 
-    <td style="padding:10px;">
-        <?php echo htmlspecialchars($row['report_date']); ?>
-    </td>
+<?php if ($success): ?>
+<div class="alert alert-success">
+  <i class="fas fa-check-circle"></i>
+  Report saved successfully!
+</div>
+<?php endif; ?>
 
-    <td style="padding:10px;">
-        <?php echo htmlspecialchars($row['work_done']); ?>
-    </td>
+<div class="row" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 2rem;">
 
-    <td style="padding:10px;">
-        <?php echo htmlspecialchars($row['workers_count']); ?>
-    </td>
+  <!-- Submit Report Form -->
+  <div class="section">
+    <div class="section-header">
+      <h2 class="section-title">Submit Daily Report</h2>
+    </div>
+    <form method="POST">
+      <?= csrf_field() ?>
 
-</tr>
+      <div class="form-group">
+        <label class="form-label">Select Site</label>
+        <select name="site_id" class="form-select form-control" required>
+          <option value="">— Choose a site —</option>
+          <?php while ($r = mysqli_fetch_assoc($sites)): ?>
+          <option value="<?= (int)$r['id'] ?>"><?= htmlspecialchars($r['site_name']) ?></option>
+          <?php endwhile; ?>
+        </select>
+      </div>
 
-<?php } ?>
+      <div class="form-group">
+        <label class="form-label">Report Date</label>
+        <input type="date" name="date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+      </div>
 
-</table>
+      <div class="form-group">
+        <label class="form-label">Work Done</label>
+        <textarea name="work_done" class="form-control" rows="4" placeholder="Describe the work completed today..." required></textarea>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Number of Workers</label>
+        <input type="number" name="workers" class="form-control" min="1" required>
+      </div>
+
+      <button type="submit" name="save" class="btn btn-primary w-full">
+        <i class="fas fa-save"></i> Submit Report
+      </button>
+    </form>
+  </div>
+
+  <!-- Previous Reports -->
+  <div class="section">
+    <div class="section-header">
+      <h2 class="section-title">Previous Reports</h2>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem;">
+        <a href="?filter=all" class="btn btn-outline btn-sm <?= $filter === 'all' ? 'btn-primary' : '' ?>">All</a>
+        <a href="?filter=today" class="btn btn-outline btn-sm <?= $filter === 'today' ? 'btn-primary' : '' ?>">Today</a>
+        <a href="?filter=yesterday" class="btn btn-outline btn-sm <?= $filter === 'yesterday' ? 'btn-primary' : '' ?>">Yesterday</a>
+        <a href="?filter=week" class="btn btn-outline btn-sm <?= $filter === 'week' ? 'btn-primary' : '' ?>">This Week</a>
+        <a href="?filter=month" class="btn btn-outline btn-sm <?= $filter === 'month' ? 'btn-primary' : '' ?>">This Month</a>
+      </div>
+    </div>
+
+    <?php if ($result && mysqli_num_rows($result) > 0): ?>
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Site</th>
+            <th>Date</th>
+            <th>Work Done</th>
+            <th>Workers</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php while ($row = mysqli_fetch_assoc($result)): ?>
+          <tr>
+            <td><?= htmlspecialchars($row['site_name']) ?></td>
+            <td><?= htmlspecialchars($row['report_date']) ?></td>
+            <td><?= htmlspecialchars(substr($row['work_done'], 0, 60)) . (strlen($row['work_done']) > 60 ? '...' : '') ?></td>
+            <td><?= (int)$row['workers_count'] ?></td>
+          </tr>
+          <?php endwhile; ?>
+        </tbody>
+      </table>
+    </div>
+    <?php else: ?>
+    <div class="empty-state">
+      <div class="empty-icon">📋</div>
+      <div class="empty-title">No Reports</div>
+      <div class="empty-subtitle">No reports match the selected filter.</div>
+    </div>
+    <?php endif; ?>
+  </div>
 
 </div>
 
-</body>
-</html>
+<?php
+$page_content = ob_get_clean();
+require_once __DIR__ . '/../includes/header.php';

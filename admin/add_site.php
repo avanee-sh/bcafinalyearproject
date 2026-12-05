@@ -1,412 +1,256 @@
 <?php
-include("../config.php");
+require_once "../includes/auth.php";
+require_role('admin');
 
-$active = mysqli_fetch_assoc(mysqli_query($conn,
-"SELECT COUNT(*) as c FROM sites WHERE LOWER(TRIM(status))='active'"))['c'];
-
-$halt = mysqli_fetch_assoc(mysqli_query($conn,
-"SELECT COUNT(*) as c FROM sites WHERE LOWER(TRIM(status))='halt'"))['c'];
-
-$completed = mysqli_fetch_assoc(mysqli_query($conn,
-"SELECT COUNT(*) as c FROM sites WHERE LOWER(TRIM(status))='completed'"))['c'];
+$page_title = "Manage Sites";
+$page_subtitle = "Add, edit, and track construction sites";
 
 $success = "";
+$error = "";
+
+// Stats
+$active = mysqli_fetch_assoc(mysqli_query($conn,
+    "SELECT COUNT(*) as c FROM sites WHERE LOWER(TRIM(status))='active'"))['c'];
+$halt = mysqli_fetch_assoc(mysqli_query($conn,
+    "SELECT COUNT(*) as c FROM sites WHERE LOWER(TRIM(status))='halt'"))['c'];
+$completed = mysqli_fetch_assoc(mysqli_query($conn,
+    "SELECT COUNT(*) as c FROM sites WHERE LOWER(TRIM(status))='completed'"))['c'];
 
 // ADD SITE
-if(isset($_POST['save'])){
-    $name = $_POST['site_name'];
-    $location = $_POST['location'];
-    $status = $_POST['status'];
+if (isset($_POST['save'])) {
+    verify_csrf($_POST['csrf_token'] ?? '');
+    $name = trim($_POST['site_name'] ?? '');
+    $location = trim($_POST['location'] ?? '');
+    $status = $_POST['status'] ?? 'Active';
 
-    if($name != "" && $location != ""){
-        mysqli_query($conn,"INSERT INTO sites (site_name, location, status) 
-        VALUES ('$name','$location','$status')");
-        $success = "Site added successfully!";
+    if ($name != "" && $location != "") {
+        $stmt = $conn->prepare("INSERT INTO sites (site_name, location, status) VALUES (?, ?, ?)");
+        $stmt->bind_param("sss", $name, $location, $status);
+        if ($stmt->execute()) {
+            $success = "Site added successfully!";
+        } else {
+            $error = "Failed to add site.";
+        }
+        $stmt->close();
+    } else {
+        $error = "Please fill in all required fields.";
     }
 }
 
 // UPDATE SITE
-if(isset($_POST['update'])){
-    $id = $_POST['id'];
-    $name = $_POST['site_name'];
-    $location = $_POST['location'];
-    $status = $_POST['status'];
+if (isset($_POST['update'])) {
+    verify_csrf($_POST['csrf_token'] ?? '');
+    $id = (int)($_POST['id'] ?? 0);
+    $name = trim($_POST['site_name'] ?? '');
+    $location = trim($_POST['location'] ?? '');
+    $status = $_POST['status'] ?? 'Active';
 
-    mysqli_query($conn,"UPDATE sites 
-    SET site_name='$name', location='$location', status='$status'
-    WHERE id='$id'");
-
-    $success = "Site updated successfully!";
+    $stmt = $conn->prepare("UPDATE sites SET site_name=?, location=?, status=? WHERE id=?");
+    $stmt->bind_param("sssi", $name, $location, $status, $id);
+    if ($stmt->execute()) {
+        $success = "Site updated successfully!";
+    } else {
+        $error = "Failed to update site.";
+    }
+    $stmt->close();
 }
 
 // EDIT FETCH
 $edit_data = null;
+if (isset($_GET['edit'])) {
+    $id = (int)$_GET['edit'];
+    $stmt = $conn->prepare("SELECT * FROM sites WHERE id=?");
+    $stmt->bind_param("i", $id);
+    $stmt->execute();
+    $edit_data = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+}
 
-if(isset($_GET['edit'])){
-    $id = $_GET['edit'];
-    $edit_data = mysqli_fetch_assoc(mysqli_query($conn,
-    "SELECT * FROM sites WHERE id='$id'"));
+// DELETE SITE
+if (isset($_GET['delete'])) {
+    $id = (int)$_GET['delete'];
+    $stmt = $conn->prepare("DELETE FROM sites WHERE id=?");
+    $stmt->bind_param("i", $id);
+    $stmt->execute();
+    $stmt->close();
+    header("Location: add_site.php");
+    exit;
 }
 
 // FILTER
 $filter = $_GET['status'] ?? 'All';
 
 // GET FILTERED SITES
-if($filter == "All"){
-    $result = mysqli_query($conn,"SELECT * FROM sites");
-}else{
-    $result = mysqli_query($conn,
-    "SELECT * FROM sites WHERE status='$filter'");
+if ($filter == "All") {
+    $result = mysqli_query($conn, "SELECT * FROM sites ORDER BY id DESC");
+} else {
+    $result = mysqli_query($conn, "SELECT * FROM sites WHERE status=? ORDER BY id DESC", [$filter]);
 }
+
+ob_start();
 ?>
 
-<!DOCTYPE html>
-<html>
-<head>
-<title>Sites</title>
+<!-- Stats Grid -->
+<div class="stats-grid">
+  <div class="stat-card fade-in">
+    <div class="stat-icon">✅</div>
+    <div class="stat-value"><?= $active ?></div>
+    <div class="stat-label">Active Sites</div>
+  </div>
+  <div class="stat-card fade-in" style="animation-delay: 0.1s;">
+    <div class="stat-icon">⏸️</div>
+    <div class="stat-value"><?= $halt ?></div>
+    <div class="stat-label">Halted Sites</div>
+  </div>
+  <div class="stat-card fade-in" style="animation-delay: 0.2s;">
+    <div class="stat-icon">🏁</div>
+    <div class="stat-value"><?= $completed ?></div>
+    <div class="stat-label">Completed Sites</div>
+  </div>
+  <div class="stat-card fade-in" style="animation-delay: 0.3s;">
+    <div class="stat-icon">📊</div>
+    <div class="stat-value"><?= $active + $halt + $completed ?></div>
+    <div class="stat-label">Total Sites</div>
+  </div>
+</div>
+
+<?php if ($success): ?>
+<div class="alert alert-success">
+  <i class="fas fa-check-circle"></i>
+  <?= htmlspecialchars($success) ?>
+</div>
+<?php endif; ?>
+
+<?php if ($error): ?>
+<div class="alert alert-error">
+  <i class="fas fa-exclamation-circle"></i>
+  <?= htmlspecialchars($error) ?>
+</div>
+<?php endif; ?>
+
+<div class="row" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+
+  <!-- Add/Edit Form -->
+  <div class="section">
+    <div class="section-header">
+      <h2 class="section-title"><?= $edit_data ? 'Edit Site' : 'Add New Site' ?></h2>
+    </div>
+    <form method="POST">
+      <?= csrf_field() ?>
+      <?php if ($edit_data): ?>
+      <input type="hidden" name="id" value="<?= htmlspecialchars($edit_data['id']) ?>">
+      <?php endif; ?>
+
+      <div class="form-group">
+        <label class="form-label">Site Name</label>
+        <input type="text" name="site_name" class="form-control"
+               value="<?= htmlspecialchars($edit_data['site_name'] ?? '') ?>" placeholder="Enter site name" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Location</label>
+        <input type="text" name="location" class="form-control"
+               value="<?= htmlspecialchars($edit_data['location'] ?? '') ?>" placeholder="Enter location" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Status</label>
+        <select name="status" class="form-select form-control">
+          <option value="Active" <?= (($edit_data['status'] ?? '') === 'Active') ? 'selected' : '' ?>>Active</option>
+          <option value="Halt" <?= (($edit_data['status'] ?? '') === 'Halt') ? 'selected' : '' ?>>Halt</option>
+          <option value="Completed" <?= (($edit_data['status'] ?? '') === 'Completed') ? 'selected' : '' ?>>Completed</option>
+        </select>
+      </div>
+
+      <div style="display:flex; gap:0.75rem;">
+        <button type="submit" name="<?= $edit_data ? 'update' : 'save' ?>" class="btn btn-primary">
+          <?= $edit_data ? 'Update Site' : 'Add Site' ?>
+        </button>
+        <?php if ($edit_data): ?>
+        <a href="add_site.php" class="btn btn-secondary">Cancel</a>
+        <?php endif; ?>
+      </div>
+    </form>
+  </div>
+
+  <!-- Filters -->
+  <div class="section">
+    <div class="section-header">
+      <h2 class="section-title">Filter Sites</h2>
+    </div>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+      <a href="?status=All" class="btn btn-outline btn-sm <?= $filter === 'All' ? 'btn-primary' : '' ?>">All</a>
+      <a href="?status=Active" class="btn btn-outline btn-sm <?= $filter === 'Active' ? 'btn-primary' : '' ?>">Active</a>
+      <a href="?status=Halt" class="btn btn-outline btn-sm <?= $filter === 'Halt' ? 'btn-primary' : '' ?>">Halt</a>
+      <a href="?status=Completed" class="btn btn-outline btn-sm <?= $filter === 'Completed' ? 'btn-primary' : '' ?>">Completed</a>
+    </div>
+  </div>
+
+</div>
+
+<!-- Sites Table -->
+<div class="section">
+  <div class="section-header">
+    <h2 class="section-title"><?= $filter ?> Sites</h2>
+  </div>
+
+  <?php if ($result && mysqli_num_rows($result) > 0): ?>
+  <div class="table-wrapper">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Site Name</th>
+          <th>Location</th>
+          <th>Status</th>
+          <th class="text-right" style="width:160px;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php while ($row = mysqli_fetch_assoc($result)): ?>
+        <tr>
+          <td>#<?= (int)$row['id'] ?></td>
+          <td><?= htmlspecialchars($row['site_name']) ?></td>
+          <td><?= htmlspecialchars($row['location']) ?></td>
+          <td>
+            <?php
+            $status = strtolower($row['status']);
+            $badgeClass = 'badge-slate';
+            if ($status === 'active') $badgeClass = 'badge-success';
+            elseif ($status === 'halt') $badgeClass = 'badge-error';
+            elseif ($status === 'completed') $badgeClass = 'badge-info';
+            ?>
+            <span class="badge <?= $badgeClass ?>"><?= ucfirst($row['status']) ?></span>
+          </td>
+          <td>
+            <div style="display:flex; gap:0.5rem;">
+              <a href="?edit=<?= (int)$row['id'] ?>" class="btn btn-outline btn-sm">
+                <i class="fas fa-edit"></i>
+              </a>
+              <a href="?delete=<?= (int)$row['id'] ?>" class="btn btn-danger btn-sm"
+                 onclick="return confirm('Delete this site? This cannot be undone.')">
+                <i class="fas fa-trash"></i>
+              </a>
+            </div>
+          </td>
+        </tr>
+        <?php endwhile; ?>
+      </tbody>
+    </table>
+  </div>
+  <?php else: ?>
+  <div class="empty-state">
+    <div class="empty-icon">📍</div>
+    <div class="empty-title">No Sites Found</div>
+    <div class="empty-subtitle">No sites match the current filter. Try another filter or add a new site.</div>
+  </div>
+  <?php endif; ?>
+</div>
 
 <style>
-
-body{
-    font-family:Arial;
-    background:#f7f4ef;
-    margin:0;
-}
-
-header{
-    background:#1a1208;
-    color:#f5a623;
-    padding:15px 30px;
-    font-size:20px;
-}
-
-.container{
-    padding:30px;
-}
-
-.card{
-    background:white;
-    padding:20px;
-    border-radius:10px;
-    box-shadow:0 4px 15px rgba(0,0,0,0.05);
-    margin-bottom:30px;
-}
-
-input, select{
-    width:100%;
-    padding:10px;
-    margin-top:10px;
-    border-radius:6px;
-    border:1px solid #ccc;
-}
-
-button{
-    margin-top:15px;
-    padding:10px 20px;
-    background:#e07b0a;
-    color:white;
-    border:none;
-    border-radius:6px;
-    cursor:pointer;
-}
-
-button:hover{
-    background:#c86505;
-}
-
-.success{
-    color:green;
-    margin-bottom:10px;
-}
-
-table{
-    width:100%;
-    border-collapse:collapse;
-}
-
-th{
-    background:#1a1208;
-    color:#f5a623;
-    padding:10px;
-}
-
-td{
-    padding:10px;
-    border-bottom:1px solid #eee;
-}
-
-a{
-    text-decoration:none;
-}
-
-.back-btn{
-    background:#e07b0a;
-    color:white;
-    padding:8px 14px;
-    border-radius:6px;
-}
-
-.back-btn:hover{
-    background:#c86505;
-}
-
-.cancel-btn{
-    margin-left:10px;
-    color:red;
-}
-
-.stats{
-    display:flex;
-    gap:20px;
-    margin-bottom:30px;
-}
-
-.box{
-    flex:1;
-    background:white;
-    padding:20px;
-    border-radius:10px;
-    box-shadow:0 4px 10px rgba(0,0,0,0.05);
-    text-align:center;
-}
-
-.box h2{
-    margin:0;
-    font-size:35px;
-}
-
-.filters{
-    display:flex;
-    gap:10px;
-    flex-wrap:wrap;
-}
-
-.filter-btn{
-    padding:10px 18px;
-    border-radius:6px;
-    color:white;
-    font-weight:bold;
-}
-
-.all-btn{
-    background:#333;
-}
-
-.active-btn{
-    background:green;
-}
-
-.halt-btn{
-    background:red;
-}
-
-.complete-btn{
-    background:blue;
-}
-
-.status-active{
-    color:green;
-    font-weight:bold;
-}
-
-.status-halt{
-    color:red;
-    font-weight:bold;
-}
-
-.status-completed{
-    color:blue;
-    font-weight:bold;
-}
-
+  .text-right { text-align: right; }
 </style>
 
-</head>
-
-<body>
-
-<header style="display:flex; justify-content:space-between; align-items:center;">
-    
-    <div>📍 Sites Management</div>
-
-    <a href="dashboard.php" class="back-btn">
-        ← Dashboard
-    </a>
-
-</header>
-
-<div class="container">
-
-<!-- ADD / EDIT FORM -->
-
-<div class="card">
-
-<h2>
-<?php echo $edit_data ? "Edit Site" : "Add Site"; ?>
-</h2>
-
-<?php if($success){ ?>
-<p class="success"><?php echo $success; ?></p>
-<?php } ?>
-
-<form method="POST">
-
-<input type="hidden" name="id"
-value="<?php echo $edit_data['id'] ?? ''; ?>">
-
-<input type="text"
-name="site_name"
-placeholder="Site Name"
-value="<?php echo $edit_data['site_name'] ?? ''; ?>"
-required>
-
-<input type="text"
-name="location"
-placeholder="Location"
-value="<?php echo $edit_data['location'] ?? ''; ?>"
-required>
-
-<select name="status">
-
-<option value="Active"
-<?php if(($edit_data['status'] ?? '')=="Active") echo "selected"; ?>>
-Active
-</option>
-
-<option value="Halt"
-<?php if(($edit_data['status'] ?? '')=="Halt") echo "selected"; ?>>
-Halt
-</option>
-
-<option value="Completed"
-<?php if(($edit_data['status'] ?? '')=="Completed") echo "selected"; ?>>
-Completed
-</option>
-
-</select>
-
-<button name="<?php echo $edit_data ? 'update' : 'save'; ?>">
-
-<?php echo $edit_data ? "Update Site" : "Add Site"; ?>
-
-</button>
-
-<?php if($edit_data){ ?>
-<a href="add_site.php" class="cancel-btn">Cancel</a>
-<?php } ?>
-
-</form>
-
-</div>
-
-<!-- STATS -->
-
-<div class="stats">
-
-<div class="box">
-<h2><?php echo $active; ?></h2>
-<p>Active Sites</p>
-</div>
-
-<div class="box">
-<h2><?php echo $halt; ?></h2>
-<p>Halt Sites</p>
-</div>
-
-<div class="box">
-<h2><?php echo $completed; ?></h2>
-<p>Completed Sites</p>
-</div>
-
-</div>
-
-<!-- FILTER -->
-
-<div class="card">
-
-<h2>Filter Sites</h2>
-
-<div class="filters">
-
-<a href="?status=All" class="filter-btn all-btn">
-All
-</a>
-
-<a href="?status=Active" class="filter-btn active-btn">
-Active
-</a>
-
-<a href="?status=Halt" class="filter-btn halt-btn">
-Halt
-</a>
-
-<a href="?status=Completed" class="filter-btn complete-btn">
-Completed
-</a>
-
-</div>
-
-</div>
-
-<!-- TABLE -->
-
-<div class="card">
-
-<h2>
-<?php echo $filter; ?> Sites
-</h2>
-
-<table>
-
-<tr>
-<th>ID</th>
-<th>Site Name</th>
-<th>Location</th>
-<th>Status</th>
-<th>Action</th>
-</tr>
-
-<?php while($row = mysqli_fetch_assoc($result)){ ?>
-
-<tr>
-
-<td><?php echo $row['id']; ?></td>
-
-<td><?php echo $row['site_name']; ?></td>
-
-<td><?php echo $row['location']; ?></td>
-
-<td>
-
 <?php
-if($row['status']=="Active"){
-    echo "<span class='status-active'>Active</span>";
-}
-elseif($row['status']=="Halt"){
-    echo "<span class='status-halt'>Halt</span>";
-}
-elseif($row['status']=="Completed"){
-    echo "<span class='status-completed'>Completed</span>";
-}
-?>
-
-</td>
-
-<td>
-<a href="?edit=<?php echo $row['id']; ?>">
-Edit
-</a>
-</td>
-
-</tr>
-
-<?php } ?>
-
-</table>
-
-</div>
-
-</div>
-
-</body>
-</html>
+$page_content = ob_get_clean();
+require_once __DIR__ . '/../includes/header.php';
