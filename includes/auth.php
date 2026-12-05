@@ -4,8 +4,9 @@
  * Protects pages by requiring a valid session and optional role check
  */
 
-session_start();
-require_once __DIR__ . '/../config.php';
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
 /**
  * Require user to be logged in. Redirects to login if not.
@@ -66,7 +67,7 @@ function csrf_field() {
 
 function verify_csrf($token) {
     if (!isset($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $token)) {
-        http_response_code(403);
-        die("Invalid CSRF token.");
+        return false;
     }
+    return true;
 }
